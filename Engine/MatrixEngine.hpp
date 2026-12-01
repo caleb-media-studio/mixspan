@@ -77,8 +77,11 @@ public:
                 const float gain=sends_[s][b]*gains_[s]*busGains_[b];
                 if(gain==0)continue;
                 for(size_t f=0;f<frames;f++){
-                    outputs[b].l[f]+=inputs[s].l[f]*gain;
-                    outputs[b].r[f]+=inputs[s].r[f]*gain;
+                    // Ignore corrupt capture samples independently per channel.
+                    // Preserve other sources rather than poisoning the bus.
+                    const float l=inputs[s].l[f], r=inputs[s].r[f];
+                    if(std::isfinite(l))outputs[b].l[f]+=l*gain;
+                    if(std::isfinite(r))outputs[b].r[f]+=r*gain;
                 }
             }
         }
