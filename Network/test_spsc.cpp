@@ -61,5 +61,36 @@ int main(){
   for(std::size_t i=0;i<SpscPacketQueue::capacity-1;++i)
     assert(queue.tryPop(empty)&&empty.size==8);
   assert(!queue.tryPop(empty));
+  // Deterministic bursts exercise repeated ring wrap, exact overflow
+  // accounting, and recovery without relying on thread scheduling.
+  SpscPacketQueue burst;
+  constexpr std::size_t usable=SpscPacketQueue::capacity-1;
+  std::uint64_t expectedDrops=0;
+  std::uint32_t sequence=0;
+  for(std::size_t round=0;round<256;++round){
+    const auto first=sequence;
+    for(std::size_t i=0;i<usable;++i){
+      write32(sample.data(),sequence++);
+      assert(burst.tryPush(sample.data(),sample.size()));
+    }
+    for(std::size_t i=0;i<17;++i){
+      write32(sample.data(),sequence++);
+      assert(!burst.tryPush(sample.data(),sample.size()));
+      ++expectedDrops;
+    }
+    assert(!burst.tryPush(nullptr,8));
+    assert(burst.drops()==expectedDrops);
+    for(std::size_t i=0;i<usable;++i){
+      assert(burst.tryPop(empty));
+      assert(empty.size==sample.size());
+      assert(read32(empty.bytes.data())==first+i);
+    }
+    assert(!burst.tryPop(empty));
+    assert(burst.drops()==expectedDrops);
+  }
+  write32(sample.data(),sequence);
+  assert(burst.tryPush(sample.data(),sample.size()));
+  assert(burst.tryPop(empty)&&read32(empty.bytes.data())==sequence);
+  assert(burst.drops()==4352);
   std::cout<<"MIXSPAN_RTP_SPSC_TESTS_OK 10000 ordered packets and full queue\n";
 }
