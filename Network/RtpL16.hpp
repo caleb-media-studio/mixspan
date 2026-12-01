@@ -103,7 +103,9 @@ inline std::optional<RtpView> decodeHeader(const std::uint8_t *bytes,
 inline bool decodeL16(const RtpView &packet, float *out,
                        std::size_t sampleCapacity,
                        unsigned channels) noexcept {
-  if (!out || channels == 0 || channels > 8 ||
+  if (!out || !packet.payload || channels == 0 || channels > 8 ||
+      packet.frames == 0 ||
+      packet.frames > (kMaxPacketBytes - kHeaderBytes) / (2U * channels) ||
       packet.frames > sampleCapacity/channels ||
       packet.payloadBytes != packet.frames*channels*2U) {
     return false;

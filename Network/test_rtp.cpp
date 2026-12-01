@@ -57,6 +57,35 @@ int main() {
   assert(!decodeHeader(broken.data(),size,2));
   assert(!decodeHeader(encoded.data(),size-1,2));
 
+  // Public views can be constructed independently of decodeHeader.
+  // Reject invalid views before touching output or dereferencing payload.
+  auto invalid = *view;
+  invalid.payload = nullptr;
+  decoded.fill(0.25f);
+  assert(!decodeL16(invalid, decoded.data(), decoded.size(), 2));
+  invalid = *view;
+  invalid.frames = 0;
+  invalid.payloadBytes = 0;
+  assert(!decodeL16(invalid, decoded.data(), decoded.size(), 2));
+  invalid = *view;
+  invalid.frames = kMaxPacketBytes;
+  invalid.payloadBytes = kMaxPacketBytes * 4;
+  assert(!decodeL16(invalid, decoded.data(), invalid.frames * 2, 2));
+  for (auto sample : decoded) assert(sample == 0.25f);
+
+  for (std::size_t n = 0; n <= kHeaderBytes; ++n)
+    assert(!decodeHeader(encoded.data(), n, 2));
+  for (auto flag : {0x10, 0x20, 0x30}) {
+    broken = encoded;
+    broken[0] |= flag;
+    assert(!decodeHeader(broken.data(), size, 2));
+  }
+  broken = encoded;
+  broken[0] |= 0x0f;
+  assert(!decodeHeader(broken.data(), size, 2));
+  assert(!decodeHeader(encoded.data(), size, 0));
+  assert(!decodeHeader(encoded.data(), size, 9));
+
   // Rounding just below positive full scale must not wrap to -32768.
   std::array<float, 4> edge{std::nextafter(1.0f, 0.0f), 0.99999f,
                             -1.0f, 1.0f};
@@ -70,6 +99,7 @@ int main() {
   assert(edgeDecoded[1] == 32767.0f / 32768.0f);
   assert(edgeDecoded[2] == -1.0f);
   assert(edgeDecoded[3] == 32767.0f / 32768.0f);
+
 
   // Reorder packets arriving 101,100,102 without an audio-thread lock.
   JitterBuffer reordering(2,8,3);
