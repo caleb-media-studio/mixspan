@@ -137,17 +137,27 @@ class JitterBuffer {
     if (ssrcSet_ && packet->ssrc != ssrc_) return false;
     if (!ssrcSet_) {ssrc_ = packet->ssrc;ssrcSet_=true;}
     const auto seq = packet->sequence;
-    if (started_ && static_cast<std::int16_t>(seq - expected_) < 0) {
-      ++latePackets_;return false;
+    // Keep all queued sequences within one ring window, including at wrap.
+    if (initialized_) {
+      const auto delta = static_cast<std::uint16_t>(seq - expected_);
+      if (delta >= 0x8000U) {
+        if (started_) { ++latePackets_; return false; }
+        for (const auto &queued : slots_) {
+          if (queued.occupied &&
+              static_cast<std::uint16_t>(queued.sequence - seq) >= capacity) {
+            ++overflowPackets_; return false;
+          }
+        }
+      } else if (delta >= capacity) {
+        ++overflowPackets_; return false;
+      }
     }
     const auto slotId = seq % capacity;
     auto &slot = slots_[slotId];
-    if (slot.occupied && slot.sequence == seq) {
-      ++duplicates_;return false;
-    }
     if (slot.occupied) {
-      --buffered_;
-      ++overflowPackets_;
+      if (slot.sequence == seq) ++duplicates_;
+      else ++overflowPackets_;
+      return false;
     }
     slot.occupied = true;
     slot.sequence = seq;
@@ -155,7 +165,7 @@ class JitterBuffer {
     std::memcpy(slot.data.data(), data, bytes);
     ++buffered_;
     if (!initialized_) {expected_=seq;initialized_=true;}
-    else if (!started_ && static_cast<std::int16_t>(seq - expected_) < 0) {
+    else if (!started_ && static_cast<std::uint16_t>(seq - expected_) >= 0x8000U) {
       expected_=seq;
     }
     return true;

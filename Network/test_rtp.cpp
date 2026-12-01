@@ -114,6 +114,24 @@ int main() {
   assert(!lossy.push(d.data(),l1));
   assert(lossy.latePackets()==1);
 
+  JitterBuffer bounded(2,8,2);
+  const auto near = packet(65535,.25f,.25f,n1);
+  const auto next = packet(0,.5f,.5f,n2);
+  const auto far = packet(63,.75f,.75f,n3);
+  assert(bounded.push(near.data(),n1));
+  assert(!bounded.push(far.data(),n3));
+  assert(bounded.overflows()==1);
+  assert(bounded.queued()==1);
+  assert(bounded.push(next.data(),n2));
+  assert(bounded.pop(dest.data(),dest.size()));
+  assert(approx(dest[0],.25f));
+  assert(bounded.pop(dest.data(),dest.size()));
+  assert(approx(dest[0],.5f));
+  JitterBuffer startup(2,8,2);
+  assert(startup.push(far.data(),n3));
+  assert(!startup.push(near.data(),n1));
+  assert(startup.queued()==1);
+
   JitterBuffer buffer(2,8,3);
   dest.fill(1.f);
   assert(!buffer.pop(dest.data(),dest.size()));
