@@ -47,6 +47,23 @@ public:
         for (auto i = n; i < count; ++i) left[i] = right[i] = 0;
         return n;
     }
+    // Alternative to planar consume for endpoint callbacks. Same single
+    // consumer contract; output must hold 2 * count floats.
+    std::size_t consumeInterleaved(float* output, std::size_t count) noexcept {
+        auto r = read_.load(std::memory_order_relaxed);
+        const auto w = write_.load(std::memory_order_acquire);
+        std::size_t n = 0;
+        for (; n < count && r != w; ++n) {
+            output[2*n] = frames_[r].left;
+            output[2*n+1] = frames_[r].right;
+            r = (r + 1) % Capacity;
+        }
+        read_.store(r, std::memory_order_release);
+        for (auto i = n; i < count; ++i) {
+            output[2*i] = output[2*i+1] = 0;
+        }
+        return n;
+    }
     // Lifecycle only: producer and consumer must be stopped and joined.
     // Erase retained PCM as well as resetting positions and statistics.
     void resetQuiescent() noexcept {
