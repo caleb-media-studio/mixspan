@@ -38,5 +38,27 @@ int main() {
     check(transport.chatMic.consume(l,r,5)==2);
     check(l[0]==1 && r[1]==-2 && l[2]==0 && r[4]==0);
     transport.resetQuiescent();
+    float interleaved[12]{};
+    interleaved[10]=99; interleaved[11]=98;
+    for (int i=0; i<1000; ++i) {
+        check(transport.broadcast.publish(a,b,4)==4);
+        check(transport.chatMic.publish(b,a,2)==2);
+        check(transport.broadcast.consumeInterleaved(interleaved,2)==2);
+        check(interleaved[0]==1 && interleaved[1]==-1);
+        check(interleaved[2]==2 && interleaved[3]==-2);
+        check(transport.broadcast.publish(a,b,2)==2);
+        check(transport.chatMic.consumeInterleaved(interleaved,5)==2);
+        check(interleaved[0]==-1 && interleaved[1]==1);
+        check(interleaved[2]==-2 && interleaved[3]==2);
+        for(int j=4;j<10;++j) check(interleaved[j]==0);
+        check(transport.broadcast.consumeInterleaved(interleaved,5)==4);
+        check(interleaved[0]==3 && interleaved[1]==-3);
+        check(interleaved[2]==4 && interleaved[3]==-4);
+        check(interleaved[4]==1 && interleaved[5]==-1);
+        check(interleaved[6]==2 && interleaved[7]==-2);
+        check(interleaved[8]==0 && interleaved[9]==0);
+        check(interleaved[10]==99 && interleaved[11]==98);
+        check(transport.broadcast.consumeInterleaved(nullptr,0)==0);
+    }
     transport.resetQuiescent();
 }
