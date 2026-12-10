@@ -51,15 +51,15 @@ export class NativeHost {
     const child=spawn(this.file,["--serve"],{stdio:["pipe","pipe","pipe"],windowsHide:true});
     this.child=child;
     child.stdout.setEncoding("utf8");
-    child.stdout.on("data",(chunk:string)=>this.onData(chunk));
+    child.stdout.on("data",(chunk:string)=>{if(this.child===child)this.onData(chunk);});
     child.stderr.on("data",(chunk:Buffer)=>{
       if(process.env.MIXSPAN_DEBUG_HOST==="1"){
         const msg=String(chunk).trim();
         if(msg)console.error("MixSpan native:",msg);
       }
     });
-    child.on("error",(err:Error)=>this.fail(err.message));
-    child.on("exit",(code:number|null)=>this.fail("Native audio host exited ("+code+")"));
+    child.on("error",(err:Error)=>{if(this.child===child)this.fail(err.message);});
+    child.on("exit",(code:number|null)=>{if(this.child===child)this.fail("Native audio host exited ("+code+")");});
     return true;
   }
 
@@ -107,6 +107,7 @@ export class NativeHost {
       return Promise.reject(new TypeError("Invalid native protocol request"));
     if(this.pending.length>=MAX_PENDING)
       return Promise.reject(new Error("Native audio host is busy"));
+    const child=this.child;
     return new Promise<T>((resolve,reject)=>{
       const job:Pending={resolve:resolve as (value:any)=>void,reject,timer:null as unknown as NodeJS.Timeout};
       job.timer=setTimeout(()=>{
@@ -117,8 +118,11 @@ export class NativeHost {
         }
       },REQUEST_TIMEOUT_MS);
       this.pending.push(job);
-      this.child!.stdin.write(line+"\n",(err?:Error|null)=>{
-        if(err)this.fail(err.message);
+      child.stdin.write(line+"\n",(err?:Error|null)=>{
+        if(err&&this.child===child){
+          this.fail(err.message);
+          child.kill();
+        }
       });
     });
   }

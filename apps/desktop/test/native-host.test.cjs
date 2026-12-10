@@ -50,3 +50,41 @@ test("native graph remains fresh without repeated driver scans",async()=>{
   assert.equal(called.filter((x)=>x==="DEVICES").length,2);
   assert.equal(called.filter((x)=>x==="STATE").length,3);
 });
+
+test("retired subprocess events cannot affect replacement requests",async()=>{
+  const {EventEmitter}=require("node:events");
+  const cp=require("node:child_process");
+  const {mock}=require("node:test");
+  const makeChild=()=>{
+    const child=new EventEmitter();
+    child.stdout=new EventEmitter();
+    child.stdout.setEncoding=()=>{};
+    child.stderr=new EventEmitter();
+    child.stdin={writable:true,write(_line,callback){child.writeCallback=callback;}};
+    child.kill=()=>{child.killed=true;};
+    return child;
+  };
+  const old=makeChild(), current=makeChild();
+  const spawn=mock.method(cp,"spawn",()=>old);
+  const host=new NativeHost(process.execPath);
+  try{
+    assert.equal(host.start(),true);
+    const pending=host.request("STATE");
+    const rejected=assert.rejects(pending,/shutting down/);
+    host.stop();
+    await rejected;
+    spawn.mock.mockImplementation(()=>current);
+    assert.equal(host.start(),true);
+    const response=host.request("STATE");
+    old.stdout.emit("data",'{"ok":true,"stale":true}\n');
+    old.emit("exit",1);
+    old.emit("error",new Error("old process error"));
+    old.writeCallback(new Error("old write error"));
+    assert.equal(host.child,current);
+    current.stdout.emit("data",'{"ok":true,"fresh":true}\n');
+    assert.deepEqual(await response,{ok:true,fresh:true});
+  }finally{
+    host.stop();
+    spawn.mock.restore();
+  }
+});
