@@ -55,3 +55,11 @@ set_tests_properties(MixSpanCaptureConcurrent PROPERTIES TIMEOUT 30)
 # Synthetic matrix-to-capture integration, without opening audio devices.
 add_executable(mixspan-matrix-capture-test ../Engine/test_matrix_capture_bridge.cpp)
 add_test(NAME MixSpanMatrixCaptureBridge COMMAND mixspan-matrix-capture-test)
+# Synthetic PCM only: no audio devices or monitoring.
+add_executable(mixspan-matrix-concurrent-test ../Engine/test_matrix_concurrent.cpp)
+target_link_libraries(mixspan-matrix-concurrent-test PRIVATE Threads::Threads)
+add_test(NAME MixSpanMatrixConcurrentCommands COMMAND mixspan-matrix-concurrent-test)
+set_tests_properties(MixSpanMatrixConcurrentCommands PROPERTIES TIMEOUT 30)
+
+add_executable(mixspan-matrix-deferral-test ../Engine/test_matrix_deferral.cpp)
+add_test(NAME MixSpanMatrixCommandDeferral COMMAND mixspan-matrix-deferral-test)
