@@ -54,5 +54,26 @@ int main(){
     assert(!t.engine.render(t.inputs(),t.outputs(),8193));
     auto invalid=t.outputs();invalid[0].r=nullptr;
     assert(!t.engine.render(t.inputs(),invalid,256));
+    // Fill and drain the ring repeatedly, including index wraparound.
+    Fixture q;
+    q.il[id(Source::Game)].fill(1.f);
+    q.ir[id(Source::Game)].fill(-1.f);
+    for(int cycle=0;cycle<4;cycle++){
+        for(int i=0;i<255;i++){
+            const float gain=static_cast<float>(i)/254.f;
+            assert(q.engine.queue({Command::Kind::SourceGain,
+                static_cast<uint8_t>(id(Source::Game)),0,gain}));
+        }
+        assert(!q.engine.queue({Command::Kind::SourceGain,
+            static_cast<uint8_t>(id(Source::Game)),0,0.f}));
+        q.render();
+        assert(eq(q.ol[id(Bus::Monitor)][0],1.f));
+        assert(eq(q.orr[id(Bus::Monitor)][0],-1.f));
+        assert(q.engine.queue({Command::Kind::SourceGain,
+            static_cast<uint8_t>(id(Source::Game)),0,.25f}));
+        q.render();
+        assert(eq(q.ol[id(Bus::Monitor)][0],.25f));
+        assert(eq(q.orr[id(Bus::Monitor)][0],-.25f));
+    }
     std::cout<<"MATRIX_ENGINE_TESTS_OK\n";
 }

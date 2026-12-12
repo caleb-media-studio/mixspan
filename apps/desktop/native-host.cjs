@@ -67,8 +67,10 @@ class NativeHost {
     this.closed = false;
     this.cachedDiscovery = null;
     this.lastDiscovery = 0;
+    this.discoveryRevision = 0;
   }
   invalidateDevices() {
+    this.discoveryRevision++;
     this.cachedDiscovery = null;
     this.lastDiscovery = 0;
   }
@@ -79,19 +81,23 @@ class NativeHost {
       return false;
     }
     this.closed = false;
+    this.buffer = "";
     this.child = spawn(this.file, ["--serve"], {stdio:["pipe","pipe","pipe"],windowsHide:true});
     const child = this.child;
     child.stdout.setEncoding("utf8");
-    child.stdout.on("data",(chunk)=>this.onData(chunk));
+    child.stdout.on("data",(chunk)=>{ if (this.child === child) this.onData(chunk); });
     child.stderr.on("data",(chunk)=>{
       const msg = String(chunk).trim();
       if (msg && process.env.MIXSPAN_DEBUG_HOST === "1") console.error("MixSpan native:",msg);
     });
-    child.on("error",(error)=>this.fail(error.message));
-    child.on("exit",(code)=>this.fail("Native audio host exited (" + code + ")"));
+    child.on("error",(error)=>this.fail(error.message,child));
+    child.stdin.on("error",(error)=>this.fail(error.message,child));
+    child.on("exit",(code)=>this.fail("Native audio host exited (" + code + ")",child));
     return true;
   }
-  fail(reason) {
+  fail(reason, child = this.child) {
+    if (child !== this.child) return;
+    this.buffer = "";
     this.error = reason;
     this.invalidateDevices();
     this.closed = true;
@@ -100,13 +106,12 @@ class NativeHost {
       clearTimeout(request.timer);
       request.reject(new Error(reason));
     }
+    if (child && !child.killed && child.exitCode == null && child.signalCode == null) child.kill();
   }
   onData(chunk) {
     this.buffer += chunk;
     if (this.buffer.length > 1024*1024) {
-      const toStop=this.child;
       this.fail("Unexpected native response length");
-      toStop?.kill();
       return;
     }
     let pos;
@@ -135,43 +140,52 @@ class NativeHost {
     if (this.pending.length >= MAX_PENDING) {
       return Promise.reject(new Error("Native audio host is busy"));
     }
+    const child = this.child;
     return new Promise((resolve,reject)=>{
       const job = {resolve,reject,timer:null};
       job.timer = setTimeout(()=>{
         const index=this.pending.indexOf(job);
         if (index !== -1) {
           // If one request is lost, future ordered responses can't be safely matched.
-          const toStop=this.child;
-          this.fail("Native host response timed out");
-          toStop?.kill();
+          this.fail("Native host response timed out",child);
         }
       },REQUEST_TIMEOUT);
       this.pending.push(job);
-      this.child.stdin.write(line+"\n",(error)=>{
-        if(error)this.fail(error.message);
-      });
+      try {
+        child.stdin.write(line+"\n",(error)=>{
+          if(error)this.fail(error.message,child);
+        });
+      } catch (error) {
+        this.fail(error.message,child);
+      }
     });
   }
   async snapshot() {
     // Avoid enumerating every physical and virtual audio driver on each
     // UI state refresh. Graph state remains fresh, device discovery is cached
     // for 15 seconds and may be manually invalidated on a device-change event.
+    const revision = this.discoveryRevision;
     const stale = !this.cachedDiscovery || Date.now()-this.lastDiscovery>15000;
+    const child = this.child;
+    const ensureCurrent = () => {
+      if (this.child !== child || !child) throw new Error("Native host changed during snapshot");
+      if (this.discoveryRevision !== revision) throw new Error("Device discovery invalidated during snapshot");
+    };
     const graph = await this.request("STATE");
+    ensureCurrent();
     if (stale) {
       const [devices, streams] = await Promise.all([
         this.request("DEVICES"),
         this.request("STREAM_DEVICES")
       ]);
+      ensureCurrent();
       this.cachedDiscovery = {devices:devices.devices,streams};
       this.lastDiscovery = Date.now();
     }
     return {online:true,...this.cachedDiscovery,graph};
   }
   stop() {
-    const child=this.child;
     this.fail("Audio host shutting down");
-    if (child && !child.killed) child.kill();
   }
 }
 

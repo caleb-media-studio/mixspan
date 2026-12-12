@@ -32,6 +32,8 @@ test("physical monitoring requires explicit valid device and channel choice",()=
 
 test("native graph remains fresh without repeated driver scans",async()=>{
   const host=new NativeHost("/nonexistent");
+  // Mock a stable subprocess identity; request() is stubbed below.
+  host.child={};
   const called=[];
   host.request=async (line)=>{
     called.push(line);
