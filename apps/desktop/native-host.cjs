@@ -67,8 +67,10 @@ class NativeHost {
     this.closed = false;
     this.cachedDiscovery = null;
     this.lastDiscovery = 0;
+    this.discoveryRevision = 0;
   }
   invalidateDevices() {
+    this.discoveryRevision++;
     this.cachedDiscovery = null;
     this.lastDiscovery = 0;
   }
@@ -162,10 +164,12 @@ class NativeHost {
     // Avoid enumerating every physical and virtual audio driver on each
     // UI state refresh. Graph state remains fresh, device discovery is cached
     // for 15 seconds and may be manually invalidated on a device-change event.
+    const revision = this.discoveryRevision;
     const stale = !this.cachedDiscovery || Date.now()-this.lastDiscovery>15000;
     const child = this.child;
     const ensureCurrent = () => {
       if (this.child !== child || !child) throw new Error("Native host changed during snapshot");
+      if (this.discoveryRevision !== revision) throw new Error("Device discovery invalidated during snapshot");
     };
     const graph = await this.request("STATE");
     ensureCurrent();
