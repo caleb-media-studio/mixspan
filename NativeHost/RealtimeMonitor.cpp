@@ -115,14 +115,17 @@ bool RealtimeMonitor::start(unsigned captureIndex, unsigned playbackIndex,
     error = "Chosen input channel does not exist or stereo playback is unavailable";
     ma_device_uninit(&device_);
     deviceInitialized_ = false;
+    captureBridge_.resetQuiescent();
     return false;
   }
+  captureBridge_.resetQuiescent();
   selectedChannel_ = inputChannel;
   result = ma_device_start(&device_);
   if (result != MA_SUCCESS) {
     error = "Cannot begin audio monitoring: " + maError(result);
     ma_device_uninit(&device_);
     deviceInitialized_ = false;
+    captureBridge_.resetQuiescent();
     return false;
   }
   active_.store(true, std::memory_order_release);
@@ -136,6 +139,7 @@ void RealtimeMonitor::stop() noexcept {
   ma_device_stop(&device_);
   ma_device_uninit(&device_);
   deviceInitialized_ = false;
+  captureBridge_.resetQuiescent();
 }
 
 void RealtimeMonitor::dataCallback(ma_device *device, void *output,
@@ -170,7 +174,7 @@ void RealtimeMonitor::process(float *output, const float *input,
         {microphoneLeft_.data(), microphoneRight_.data()};
     outputs[scarlett::audio::id(scarlett::audio::Bus::Monitor)] =
         {monitorLeft_.data(), monitorRight_.data()};
-    if (!engine_.render(inputs, outputs, count)) {
+    if (!captureBridge_.render(engine_, inputs, outputs, count)) {
       std::fill_n(monitorLeft_.data(), count, 0.0f);
       std::fill_n(monitorRight_.data(), count, 0.0f);
     }

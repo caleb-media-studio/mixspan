@@ -42,3 +42,24 @@ add_executable(mixspan-rtp-spsc-test ../Network/test_spsc.cpp)
 target_include_directories(mixspan-rtp-spsc-test PRIVATE ../Network)
 target_link_libraries(mixspan-rtp-spsc-test PRIVATE Threads::Threads)
 add_test(NAME MixSpanRtpSpscTransportHandoff COMMAND mixspan-rtp-spsc-test)
+
+# Synthetic independent capture transport; no audio devices opened.
+add_executable(mixspan-capture-transport-test ../Engine/test_capture_transport.cpp)
+add_test(NAME MixSpanCaptureTransport COMMAND mixspan-capture-transport-test)
+
+add_executable(mixspan-capture-concurrent-test ../Engine/test_capture_transport_concurrent.cpp)
+target_link_libraries(mixspan-capture-concurrent-test PRIVATE Threads::Threads)
+add_test(NAME MixSpanCaptureConcurrent COMMAND mixspan-capture-concurrent-test)
+set_tests_properties(MixSpanCaptureConcurrent PROPERTIES TIMEOUT 30)
+
+# Synthetic matrix-to-capture integration, without opening audio devices.
+add_executable(mixspan-matrix-capture-test ../Engine/test_matrix_capture_bridge.cpp)
+add_test(NAME MixSpanMatrixCaptureBridge COMMAND mixspan-matrix-capture-test)
+# Synthetic PCM only: no audio devices or monitoring.
+add_executable(mixspan-matrix-concurrent-test ../Engine/test_matrix_concurrent.cpp)
+target_link_libraries(mixspan-matrix-concurrent-test PRIVATE Threads::Threads)
+add_test(NAME MixSpanMatrixConcurrentCommands COMMAND mixspan-matrix-concurrent-test)
+set_tests_properties(MixSpanMatrixConcurrentCommands PROPERTIES TIMEOUT 30)
+
+add_executable(mixspan-matrix-deferral-test ../Engine/test_matrix_deferral.cpp)
+add_test(NAME MixSpanMatrixCommandDeferral COMMAND mixspan-matrix-deferral-test)

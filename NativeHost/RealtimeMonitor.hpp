@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../Engine/MatrixEngine.hpp"
+#include "../Engine/MatrixCaptureBridge.hpp"
 #include "miniaudio.h"
 
 #include <array>
@@ -57,6 +57,8 @@ class RealtimeMonitor {
   // Fixed-capacity scratch arrays are allocated with the monitor object, not
   // on the real-time audio thread. Callback never allocates, locks or logs.
   static constexpr std::size_t scratchFrames = 8192;
+  // One reserved ring slot; consumers are not exposed by this host yet.
+  scarlett::audio::MatrixCaptureBridge<scratchFrames + 1> captureBridge_;
   std::array<float, scratchFrames> microphoneLeft_{};
   std::array<float, scratchFrames> microphoneRight_{};
   std::array<float, scratchFrames> monitorLeft_{};
