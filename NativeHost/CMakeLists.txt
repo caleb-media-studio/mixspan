@@ -63,3 +63,20 @@ set_tests_properties(MixSpanMatrixConcurrentCommands PROPERTIES TIMEOUT 30)
 
 add_executable(mixspan-matrix-deferral-test ../Engine/test_matrix_deferral.cpp)
 add_test(NAME MixSpanMatrixCommandDeferral COMMAND mixspan-matrix-deferral-test)
+
+# Keep synthetic test assertions active even in Release builds.
+# Production host and miniaudio flags are intentionally unchanged.
+add_executable(mixspan-matrix-test ../Engine/test_matrix.cpp)
+add_test(NAME MixSpanMatrix COMMAND mixspan-matrix-test)
+
+foreach(test_target IN ITEMS
+    mixspan-rtp-test mixspan-rtp-spsc-test
+    mixspan-capture-transport-test mixspan-capture-concurrent-test
+    mixspan-matrix-capture-test mixspan-matrix-concurrent-test
+    mixspan-matrix-deferral-test mixspan-matrix-test)
+  if(MSVC)
+    target_compile_options(${test_target} PRIVATE /UNDEBUG)
+  else()
+    target_compile_options(${test_target} PRIVATE -UNDEBUG)
+  endif()
+endforeach()
