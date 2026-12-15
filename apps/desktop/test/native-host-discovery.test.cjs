@@ -84,3 +84,38 @@ test("missing executable does not permit snapshot or control requests", async ()
   host.stop();
   assert.equal(host.start(),false);
 });
+
+test("missing executable retries use capped monotonic backoff", async () => {
+  let now = 0;
+  const host = new NativeHost("/nonexistent/mixspan-test-host", {now: () => now});
+  for (const delay of [1000,2000,4000,8000,16000,30000,30000]) {
+    await assert.rejects(host.snapshot(), /missing/);
+    assert.equal(host.retryDelay, delay);
+    const deadline = now + delay;
+    assert.equal(host.retryAt, deadline);
+    now = deadline - 1;
+    await assert.rejects(host.snapshot(), /missing/);
+    assert.equal(host.retryAt, deadline);
+    now = deadline;
+  }
+});
+
+test("successful snapshot resets failure backoff; retired child does not extend it", async () => {
+  let now = 0;
+  const host = new NativeHost("unused", {now: () => now});
+  const retired = {kill() {}};
+  host.child = retired;
+  host.fail("exit", retired);
+  assert.equal(host.retryAt, 1000);
+  now = 1000;
+  host.child = {kill() {}};
+  host.fail("late exit", retired);
+  assert.equal(host.retryAt, 1000);
+  host.request = async () => ({ok:true,devices:[]});
+  await host.snapshot();
+  assert.equal(host.retryDelay, 0);
+  host.fail("new exit");
+  assert.equal(host.retryAt, 2000);
+  host.stop();
+  assert.equal(host.retryAt, 2000);
+});
