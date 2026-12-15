@@ -37,13 +37,13 @@ app.whenReady().then(()=>{
   });
   ipcMain.handle("mixspan:native-state",async(event)=>{
     if(event.sender!==windowRef?.webContents)return {online:false,error:"Invalid window"};
-    if(!nativeHost || !nativeHost.child)return {online:false,error:nativeHost?.error||"Native host unavailable"};
+    if(!nativeHost)return {online:false,error:"Native host unavailable"};
     try{return await nativeHost.snapshot();}
     catch(error){return {online:false,error:error.message||"Native host offline"};}
   });
   ipcMain.handle("mixspan:refresh-devices",async(event)=>{
     if(event.sender!==windowRef?.webContents)throw new Error("Invalid window");
-    if(!nativeHost || !nativeHost.child)throw new Error("Native host unavailable");
+    if(!nativeHost)throw new Error("Native host unavailable");
     nativeHost.invalidateDevices();
     return await nativeHost.snapshot();
   });

@@ -65,6 +65,7 @@ class NativeHost {
     this.pending = [];
     this.error = "Native backend is not running";
     this.closed = false;
+    this.shuttingDown = false;
     this.cachedDiscovery = null;
     this.lastDiscovery = 0;
     this.discoveryRevision = 0;
@@ -75,6 +76,7 @@ class NativeHost {
     this.lastDiscovery = 0;
   }
   start() {
+    if (this.shuttingDown) return false;
     if (this.child) return true;
     if (!fs.existsSync(this.file)) {
       this.error = "Native MixSpan audio service missing from application resources";
@@ -161,6 +163,7 @@ class NativeHost {
     });
   }
   async snapshot() {
+    if (this.shuttingDown || (!this.child && !this.start())) throw new Error(this.error);
     // Avoid enumerating every physical and virtual audio driver on each
     // UI state refresh. Graph state remains fresh, device discovery is cached
     // for 15 seconds and may be manually invalidated on a device-change event.
@@ -185,6 +188,7 @@ class NativeHost {
     return {online:true,...this.cachedDiscovery,graph};
   }
   stop() {
+    this.shuttingDown = true;
     this.fail("Audio host shutting down");
   }
 }
