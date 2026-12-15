@@ -58,7 +58,10 @@ function nativeCommand(data) {
 }
 
 class NativeHost {
-  constructor(file) {
+  constructor(file, {now = () => performance.now()} = {}) {
+    this.now = now;
+    this.retryDelay = 0;
+    this.retryAt = 0;
     this.file = file;
     this.child = null;
     this.buffer = "";
@@ -75,11 +78,17 @@ class NativeHost {
     this.cachedDiscovery = null;
     this.lastDiscovery = 0;
   }
+  deferRestart() {
+    this.retryDelay = Math.min(30000, this.retryDelay ? this.retryDelay * 2 : 1000);
+    this.retryAt = this.now() + this.retryDelay;
+  }
   start() {
     if (this.shuttingDown) return false;
     if (this.child) return true;
+    if (this.now() < this.retryAt) return false;
     if (!fs.existsSync(this.file)) {
       this.error = "Native MixSpan audio service missing from application resources";
+      this.deferRestart();
       return false;
     }
     this.closed = false;
@@ -101,6 +110,7 @@ class NativeHost {
     if (child !== this.child) return;
     this.buffer = "";
     this.error = reason;
+    if (child && !this.shuttingDown) this.deferRestart();
     this.invalidateDevices();
     this.closed = true;
     this.child = null;
@@ -185,6 +195,8 @@ class NativeHost {
       this.cachedDiscovery = {devices:devices.devices,streams};
       this.lastDiscovery = Date.now();
     }
+    this.retryDelay = 0;
+    this.retryAt = 0;
     return {online:true,...this.cachedDiscovery,graph};
   }
   stop() {
