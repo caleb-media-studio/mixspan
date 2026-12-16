@@ -100,7 +100,9 @@ public:
         return true;
     }
     float peak(Bus bus)const noexcept{
-        return peaks_[id(bus)].load(std::memory_order_acquire);
+        const size_t index=id(bus);
+        if(index>=M)return 0.f;
+        return peaks_[index].load(std::memory_order_acquire);
     }
 private:
     friend struct MatrixCommandBatchTest;
