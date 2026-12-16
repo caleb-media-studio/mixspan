@@ -57,6 +57,50 @@ int main() {
   assert(!decodeHeader(broken.data(),size,2));
   assert(!decodeHeader(encoded.data(),size-1,2));
 
+  // Public views can be constructed independently of decodeHeader.
+  // Reject invalid views before touching output or dereferencing payload.
+  auto invalid = *view;
+  invalid.payload = nullptr;
+  decoded.fill(0.25f);
+  assert(!decodeL16(invalid, decoded.data(), decoded.size(), 2));
+  invalid = *view;
+  invalid.frames = 0;
+  invalid.payloadBytes = 0;
+  assert(!decodeL16(invalid, decoded.data(), decoded.size(), 2));
+  invalid = *view;
+  invalid.frames = kMaxPacketBytes;
+  invalid.payloadBytes = kMaxPacketBytes * 4;
+  assert(!decodeL16(invalid, decoded.data(), invalid.frames * 2, 2));
+  for (auto sample : decoded) assert(sample == 0.25f);
+
+  for (std::size_t n = 0; n <= kHeaderBytes; ++n)
+    assert(!decodeHeader(encoded.data(), n, 2));
+  for (auto flag : {0x10, 0x20, 0x30}) {
+    broken = encoded;
+    broken[0] |= flag;
+    assert(!decodeHeader(broken.data(), size, 2));
+  }
+  broken = encoded;
+  broken[0] |= 0x0f;
+  assert(!decodeHeader(broken.data(), size, 2));
+  assert(!decodeHeader(encoded.data(), size, 0));
+  assert(!decodeHeader(encoded.data(), size, 9));
+
+  // Rounding just below positive full scale must not wrap to -32768.
+  std::array<float, 4> edge{std::nextafter(1.0f, 0.0f), 0.99999f,
+                            -1.0f, 1.0f};
+  std::array<float, 4> edgeDecoded{};
+  const auto edgeSize = encodeL16(encoded.data(), encoded.size(),
+                                  edge.data(), 4, 1, 1, 0, ssrc);
+  const auto edgeView = decodeHeader(encoded.data(), edgeSize, 1);
+  assert(edgeView);
+  assert(decodeL16(*edgeView, edgeDecoded.data(), edgeDecoded.size(), 1));
+  assert(edgeDecoded[0] == 32767.0f / 32768.0f);
+  assert(edgeDecoded[1] == 32767.0f / 32768.0f);
+  assert(edgeDecoded[2] == -1.0f);
+  assert(edgeDecoded[3] == 32767.0f / 32768.0f);
+
+
   // Reorder packets arriving 101,100,102 without an audio-thread lock.
   JitterBuffer reordering(2,8,3);
   std::size_t n1=0,n2=0,n3=0;
@@ -99,6 +143,24 @@ int main() {
   // Re-reading a packet outside the active sequence window is rejected.
   assert(!lossy.push(d.data(),l1));
   assert(lossy.latePackets()==1);
+
+  JitterBuffer bounded(2,8,2);
+  const auto near = packet(65535,.25f,.25f,n1);
+  const auto next = packet(0,.5f,.5f,n2);
+  const auto far = packet(63,.75f,.75f,n3);
+  assert(bounded.push(near.data(),n1));
+  assert(!bounded.push(far.data(),n3));
+  assert(bounded.overflows()==1);
+  assert(bounded.queued()==1);
+  assert(bounded.push(next.data(),n2));
+  assert(bounded.pop(dest.data(),dest.size()));
+  assert(approx(dest[0],.25f));
+  assert(bounded.pop(dest.data(),dest.size()));
+  assert(approx(dest[0],.5f));
+  JitterBuffer startup(2,8,2);
+  assert(startup.push(far.data(),n3));
+  assert(!startup.push(near.data(),n1));
+  assert(startup.queued()==1);
 
   JitterBuffer buffer(2,8,3);
   dest.fill(1.f);
