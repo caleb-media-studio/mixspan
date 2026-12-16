@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <limits>
 using namespace scarlett::audio;
 using Frame=std::array<float,256>;
 struct Fixture {
@@ -54,6 +55,11 @@ int main(){
     assert(!t.engine.render(t.inputs(),t.outputs(),8193));
     auto invalid=t.outputs();invalid[0].r=nullptr;
     assert(!t.engine.render(t.inputs(),invalid,256));
+    for(unsigned i=0;i<256;++i){
+        const auto bus=static_cast<Bus>(i);
+        const float expected=i==id(Bus::ChatMic)?.2f:0.f;
+        assert(eq(t.engine.peak(bus),expected));
+    }
     // Fill and drain the ring repeatedly, including index wraparound.
     Fixture q;
     q.il[id(Source::Game)].fill(1.f);
@@ -75,5 +81,26 @@ int main(){
         assert(eq(q.ol[id(Bus::Monitor)][0],.25f));
         assert(eq(q.orr[id(Bus::Monitor)][0],-.25f));
     }
+    // A corrupt capture sample must not poison unrelated sources or buses.
+    Fixture corrupt;
+    corrupt.il[id(Source::Game)].fill(std::numeric_limits<float>::quiet_NaN());
+    corrupt.ir[id(Source::Game)].fill(std::numeric_limits<float>::infinity());
+    corrupt.il[id(Source::Music)].fill(.25f);
+    corrupt.ir[id(Source::Music)].fill(-.25f);
+    corrupt.il[id(Source::Mic)].fill(.2f);
+    corrupt.ir[id(Source::Mic)].fill(.2f);
+    corrupt.render();
+    for(size_t f=0;f<256;f++){
+        assert(eq(corrupt.ol[id(Bus::Monitor)][f],.25f));
+        assert(eq(corrupt.orr[id(Bus::Monitor)][f],-.25f));
+        assert(eq(corrupt.ol[id(Bus::Broadcast)][f],.2f));
+    }
+    assert(eq(corrupt.engine.peak(Bus::Monitor),.25f));
+    assert(eq(corrupt.engine.peak(Bus::Broadcast),.2f));
+    corrupt.il[id(Source::Game)].fill(.5f);
+    corrupt.ir[id(Source::Game)].fill(-.5f);
+    corrupt.render();
+    assert(eq(corrupt.ol[id(Bus::Monitor)][0],.75f));
+    assert(eq(corrupt.orr[id(Bus::Monitor)][0],-.75f));
     std::cout<<"MATRIX_ENGINE_TESTS_OK\n";
 }
