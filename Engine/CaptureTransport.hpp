@@ -15,6 +15,8 @@ class StereoCaptureQueue {
     alignas(64) std::atomic<std::size_t> read_{0};
     alignas(64) std::atomic<std::size_t> write_{0};
     std::atomic<std::size_t> dropped_{0};
+    // Serialize overlapping reads without waiting in endpoint callbacks.
+    std::atomic_flag consuming_ = ATOMIC_FLAG_INIT;
 public:
     // Capacity minus one usable frames. Drop newest frames when full.
     // All buffers must contain count valid samples.
@@ -33,8 +35,12 @@ public:
         dropped_.fetch_add(count - n, std::memory_order_relaxed);
         return n;
     }
-    // Return actual frames consumed; silence-fill any missing frames.
+    // Return actual frames consumed; silence-fill missing frames or overlapping reads.
     std::size_t consume(float* left, float* right, std::size_t count) noexcept {
+        if (consuming_.test_and_set(std::memory_order_acquire)) {
+            for (std::size_t i = 0; i < count; ++i) left[i] = right[i] = 0;
+            return 0;
+        }
         auto r = read_.load(std::memory_order_relaxed);
         const auto w = write_.load(std::memory_order_acquire);
         std::size_t n = 0;
@@ -44,12 +50,17 @@ public:
             r = (r + 1) % Capacity;
         }
         read_.store(r, std::memory_order_release);
+        consuming_.clear(std::memory_order_release);
         for (auto i = n; i < count; ++i) left[i] = right[i] = 0;
         return n;
     }
     // Alternative to planar consume for endpoint callbacks. Same single
     // consumer contract; output must hold 2 * count floats.
     std::size_t consumeInterleaved(float* output, std::size_t count) noexcept {
+        if (consuming_.test_and_set(std::memory_order_acquire)) {
+            for (std::size_t i = 0; i < count; ++i) output[2*i] = output[2*i+1] = 0;
+            return 0;
+        }
         auto r = read_.load(std::memory_order_relaxed);
         const auto w = write_.load(std::memory_order_acquire);
         std::size_t n = 0;
@@ -59,6 +70,7 @@ public:
             r = (r + 1) % Capacity;
         }
         read_.store(r, std::memory_order_release);
+        consuming_.clear(std::memory_order_release);
         for (auto i = n; i < count; ++i) {
             output[2*i] = output[2*i+1] = 0;
         }
