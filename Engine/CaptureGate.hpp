@@ -29,7 +29,7 @@ public:
     void close() noexcept { state.fetch_or(4); }
     bool drained() const noexcept { return (state.load() & 7) == 4; }
     template<bool Producer, class F>
-    bool run(Ticket ticket, F work) noexcept {
+    bool run(Ticket ticket, F&& work) noexcept {
         if (ticket.owner != this) return false;
         static_assert(noexcept(work()));
         constexpr Word bit = Producer ? 1 : 2;
