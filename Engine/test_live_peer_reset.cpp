@@ -1,3 +1,4 @@
+#include "CaptureGate.hpp"
 #include "CaptureTransport.hpp"
 #include <barrier>
 #include <cstdlib>
@@ -38,8 +39,46 @@ static void exercise(Queue& idle, Queue& live) {
     reader.join();
 }
 
+static void retirement(Queue& bus, Queue& peer) {
+    scarlett::audio::CaptureGate gate;
+    const auto old = gate.start();
+    std::barrier phase(2);
+    auto noop = []() noexcept {};
+    std::thread reader([&] {
+        check(gate.run<false>(old, [&]() noexcept {
+            phase.arrive_and_wait();
+            phase.arrive_and_wait();
+            float out[2]{};
+            check(bus.consumeInterleaved(out, 1) == 1);
+            check(out[0] == 3 && out[1] == -3);
+        }));
+    });
+    phase.arrive_and_wait();
+    float l = 3, r = -3;
+    check(!gate.run<false>(old, noop));
+    check(gate.run<true>(old, [&]() noexcept {
+        check(bus.publish(&l, &r, 1) == 1);
+    }));
+    gate.close();
+    check(!gate.drained() && !gate.start());
+    check(!gate.run<true>(old, noop));
+    check(peer.publish(&r, &l, 1) == 1);
+    float out[2]{};
+    check(peer.consumeInterleaved(out, 1) == 1);
+    check(out[0] == -3 && out[1] == 3);
+    phase.arrive_and_wait();
+    reader.join();
+    check(gate.drained());
+    bus.resetQuiescent();
+    const auto current = gate.start();
+    check(!gate.run<false>(old, noop));
+    check(gate.run<false>(current, noop));
+    gate.close();
+}
+
 int main() {
     scarlett::audio::CaptureTransport<8> buses;
+    retirement(buses.broadcast, buses.chatMic);
     exercise(buses.broadcast, buses.chatMic);
     exercise(buses.chatMic, buses.broadcast);
 }
