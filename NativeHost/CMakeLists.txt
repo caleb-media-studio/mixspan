@@ -80,3 +80,8 @@ foreach(test_target IN ITEMS
     target_compile_options(${test_target} PRIVATE -UNDEBUG)
   endif()
 endforeach()
+
+add_executable(mixspan-live-peer-reset-test ../Engine/test_live_peer_reset.cpp)
+target_link_libraries(mixspan-live-peer-reset-test PRIVATE Threads::Threads)
+add_test(NAME MixSpanLivePeerReset COMMAND mixspan-live-peer-reset-test)
+set_tests_properties(MixSpanLivePeerReset PROPERTIES TIMEOUT 30)
