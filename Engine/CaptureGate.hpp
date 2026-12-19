@@ -8,17 +8,29 @@ class CaptureGate {
     static_assert(std::atomic<Word>::is_always_lock_free);
     std::atomic<Word> state{4}; // closed, consumer, producer
 public:
+    // Tickets must not outlive their gate, including across address reuse.
+    class Ticket {
+        friend class CaptureGate;
+        const CaptureGate* owner;
+        Word generation;
+        Ticket(const CaptureGate* gate, Word value) noexcept
+            : owner(gate), generation(value) {}
+    public:
+        Ticket() noexcept : owner(nullptr), generation(0) {}
+        explicit operator bool() const noexcept { return owner != nullptr; }
+    };
     // Capture the returned ticket at registration, never refresh in callbacks.
-    Word start() noexcept {
+    Ticket start() noexcept {
         auto s = state.load();
-        if ((s & 7) != 4 || (s >> 3) == (UINT64_MAX >> 3)) return 0;
+        if ((s & 7) != 4 || (s >> 3) == (UINT64_MAX >> 3)) return {};
         state.store(s + 4);
-        return s + 4;
+        return Ticket(this, s + 4);
     }
     void close() noexcept { state.fetch_or(4); }
     bool drained() const noexcept { return (state.load() & 7) == 4; }
     template<bool Producer, class F>
-    bool run(Word ticket, F work) noexcept {
+    bool run(Ticket ticket, F work) noexcept {
+        if (ticket.owner != this) return false;
         static_assert(noexcept(work()));
         constexpr Word bit = Producer ? 1 : 2;
         auto s = state.load();
@@ -27,7 +39,7 @@ public:
         // caller: drop the producer block or silence the consumer output.
         constexpr unsigned maxAttempts = 4;
         for (unsigned attempt = 0; attempt < maxAttempts; ++attempt) {
-            if (!ticket || (ticket & 7) || (s & ~(3 - bit)) != ticket)
+            if ((s & ~(3 - bit)) != ticket.generation)
                 return false;
             if (state.compare_exchange_strong(s, s | bit)) {
                 work();
