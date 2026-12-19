@@ -19,11 +19,15 @@ static void exercise(Queue& idle, Queue& live) {
             check(live.consumeInterleaved(out, 1) == 1);
             check(out[0] == i && out[1] == -i);
             sync.arrive_and_wait();
+            // This sentinel must survive reset regardless of thread scheduling.
+            check(live.consumeInterleaved(out, 1) == 1);
+            check(out[0] == -i && out[1] == i);
         }
     });
     for (int i = 1; i <= rounds; ++i) {
         float l = float(i), r = -l;
         check(live.publish(&l, &r, 1) == 1);
+        check(live.publish(&r, &l, 1) == 1);
         check(idle.publish(&r, &l, 1) == 1);
         sync.arrive_and_wait();
         idle.resetQuiescent();
