@@ -23,7 +23,12 @@ public:
         constexpr Word bit = Producer ? 1 : 2;
         auto s = state.load();
         // Ignore only the opposite role's occupancy.
-        while (ticket && (s & ~(3 - bit)) == ticket && !(ticket & 7)) {
+        // Even a valid ticket can fail under peer churn. Never spin in the
+        // caller: drop the producer block or silence the consumer output.
+        constexpr unsigned maxAttempts = 4;
+        for (unsigned attempt = 0; attempt < maxAttempts; ++attempt) {
+            if (!ticket || (ticket & 7) || (s & ~(3 - bit)) != ticket)
+                return false;
             if (state.compare_exchange_strong(s, s | bit)) {
                 work();
                 state.fetch_and(~bit);
