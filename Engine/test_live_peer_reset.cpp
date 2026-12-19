@@ -96,7 +96,25 @@ static void ticketIsolation() {
     }
 }
 
+static void borrowedCallback() {
+    struct Probe {
+        Probe() = default;
+        Probe(const Probe&) = delete;
+        int calls = 0;
+        void operator()() & noexcept { ++calls; }
+    } probe;
+    scarlett::audio::CaptureGate gate;
+    auto ticket = gate.start();
+    check(gate.run<true>(ticket, probe));
+    check(gate.run<false>(ticket, probe));
+    check(probe.calls == 2);
+    gate.close();
+    check(!gate.run<true>(ticket, probe));
+    check(probe.calls == 2 && gate.drained());
+}
+
 int main() {
+    borrowedCallback();
     ticketIsolation();
     scarlett::audio::CaptureTransport<8> buses;
     retirement(buses.broadcast, buses.chatMic);
