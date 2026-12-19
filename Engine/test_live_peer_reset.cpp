@@ -76,7 +76,28 @@ static void retirement(Queue& bus, Queue& peer) {
     gate.close();
 }
 
+static void ticketIsolation() {
+    scarlett::audio::CaptureGate a, b;
+    for (int session = 0; session < 2; ++session) {
+        const auto x = a.start(), y = b.start();
+        int calls = 0;
+        auto count = [&]() noexcept { ++calls; };
+        check(!a.run<true>(y, count));
+        check(!a.run<false>(y, count));
+        check(!b.run<true>(x, count));
+        check(!b.run<false>(x, count));
+        check(calls == 0);
+        check(a.run<true>(x, count) && a.run<false>(x, count));
+        check(b.run<true>(y, count) && b.run<false>(y, count));
+        check(calls == 4);
+        a.close();
+        b.close();
+        check(a.drained() && b.drained());
+    }
+}
+
 int main() {
+    ticketIsolation();
     scarlett::audio::CaptureTransport<8> buses;
     retirement(buses.broadcast, buses.chatMic);
     exercise(buses.broadcast, buses.chatMic);
