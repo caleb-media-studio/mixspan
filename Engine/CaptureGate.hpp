@@ -30,6 +30,14 @@ public:
     bool drained() const noexcept { return (state.load() & 7) == 4; }
     template<bool Producer, class F>
     bool run(Ticket ticket, F&& work) noexcept {
+        return admit<Producer>(ticket, work, [](auto& a, Word& expected, Word desired) noexcept {
+            return a.compare_exchange_strong(expected, desired);
+        });
+    }
+private:
+    friend struct CaptureGateProbe;
+    template<bool Producer, class F, class Cas>
+    bool admit(Ticket ticket, F& work, Cas cas) noexcept {
         if (ticket.owner != this) return false;
         static_assert(noexcept(work()));
         constexpr Word bit = Producer ? 1 : 2;
@@ -41,7 +49,7 @@ public:
         for (unsigned attempt = 0; attempt < maxAttempts; ++attempt) {
             if ((s & ~(3 - bit)) != ticket.generation)
                 return false;
-            if (state.compare_exchange_strong(s, s | bit)) {
+            if (cas(state, s, s | bit)) {
                 work();
                 state.fetch_and(~bit);
                 return true;
