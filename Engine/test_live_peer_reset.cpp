@@ -139,7 +139,33 @@ static void nestedOwnership() {
     check(gate.drained());
 }
 
+namespace scarlett::audio {
+struct CaptureGateProbe {
+    template<bool P> static bool check(unsigned flips) {
+        CaptureGate gate;
+        auto ticket = gate.start();
+        unsigned calls = 0, ran = 0;
+        auto work = [&]() noexcept { ++ran; };
+        auto cas = [&](auto& state, auto& expected, auto desired) noexcept {
+            // Toggle only the peer's occupancy immediately before the real CAS.
+            if (++calls <= flips) state.fetch_xor(P ? 2 : 1);
+            return state.compare_exchange_strong(expected, desired);
+        };
+        bool ok = gate.admit<P>(ticket, work, cas);
+        if (calls != 4 || ok != (flips == 3) || ran != unsigned(ok)) return false;
+        if (!gate.run<P>(ticket, work) || ran != unsigned(ok) + 1) return false;
+        gate.close();
+        return gate.drained() == (flips == 4);
+    }
+};
+}
+
 int main() {
+    using Probe = scarlett::audio::CaptureGateProbe;
+    check(Probe::check<true>(3));
+    check(Probe::check<false>(3));
+    check(Probe::check<true>(4));
+    check(Probe::check<false>(4));
     nestedOwnership<true>();
     nestedOwnership<false>();
     borrowedCallback();
