@@ -42,3 +42,7 @@ add_executable(mixspan-rtp-spsc-test ../Network/test_spsc.cpp)
 target_include_directories(mixspan-rtp-spsc-test PRIVATE ../Network)
 target_link_libraries(mixspan-rtp-spsc-test PRIVATE Threads::Threads)
 add_test(NAME MixSpanRtpSpscTransportHandoff COMMAND mixspan-rtp-spsc-test)
+
+# Synthetic independent capture transport; no audio devices opened.
+add_executable(mixspan-capture-transport-test ../Engine/test_capture_transport.cpp)
+add_test(NAME MixSpanCaptureTransport COMMAND mixspan-capture-transport-test)
