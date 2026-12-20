@@ -141,6 +141,33 @@ static void nestedOwnership() {
 
 namespace scarlett::audio {
 struct CaptureGateProbe {
+    template<bool P> static bool restartDuringAdmission(unsigned at) {
+        CaptureGate gate;
+        auto old = gate.start();
+        CaptureGate::Ticket fresh;
+        unsigned attempts = 0, ran = 0;
+        auto work = [&]() noexcept { ++ran; };
+        auto cas = [&](auto& state, auto& expected, auto desired) noexcept {
+            if (++attempts < at) {
+                // Force a real mismatch, then retire the simulated peer.
+                constexpr unsigned peer = P ? 2 : 1;
+                state.fetch_or(peer);
+                bool acquired = state.compare_exchange_strong(expected, desired);
+                state.fetch_and(~std::uint64_t(peer));
+                expected = state.load();
+                return acquired;
+            }
+            gate.close();
+            fresh = gate.start();
+            return state.compare_exchange_strong(expected, desired);
+        };
+        if (gate.admit<P>(old, work, cas) || attempts != at || ran || !fresh)
+            return false;
+        if (!gate.run<P>(fresh, work) || ran != 1) return false;
+        gate.close();
+        return gate.drained();
+    }
+
     template<bool P> static bool check(unsigned flips) {
         CaptureGate gate;
         auto ticket = gate.start();
@@ -162,6 +189,10 @@ struct CaptureGateProbe {
 
 int main() {
     using Probe = scarlett::audio::CaptureGateProbe;
+    for (unsigned at = 1; at <= 4; ++at) {
+        check(Probe::restartDuringAdmission<true>(at));
+        check(Probe::restartDuringAdmission<false>(at));
+    }
     check(Probe::check<true>(3));
     check(Probe::check<false>(3));
     check(Probe::check<true>(4));
