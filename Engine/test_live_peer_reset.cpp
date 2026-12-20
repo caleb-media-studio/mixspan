@@ -113,7 +113,35 @@ static void borrowedCallback() {
     check(probe.calls == 2 && gate.drained());
 }
 
+// Deterministic overlap: releasing the peer must not release the outer role.
+template<bool Outer>
+static void nestedOwnership() {
+    scarlett::audio::CaptureGate gate;
+    const auto ticket = gate.start();
+    auto forbidden = []() noexcept { std::abort(); };
+    unsigned visits = 0;
+    check(gate.run<Outer>(ticket, [&]() noexcept {
+        check(gate.run<!Outer>(ticket, [&]() noexcept {
+            ++visits;
+            check(!gate.run<Outer>(ticket, forbidden));
+            check(!gate.run<!Outer>(ticket, forbidden));
+        }));
+        check(!gate.run<Outer>(ticket, forbidden));
+        gate.close();
+        check(!gate.drained());
+        check(!gate.start());
+    }));
+    check(visits == 1 && gate.drained());
+    const auto next = gate.start();
+    check(gate.run<Outer>(next, [&]() noexcept { ++visits; }));
+    check(visits == 2);
+    gate.close();
+    check(gate.drained());
+}
+
 int main() {
+    nestedOwnership<true>();
+    nestedOwnership<false>();
     borrowedCallback();
     ticketIsolation();
     scarlett::audio::CaptureTransport<8> buses;
