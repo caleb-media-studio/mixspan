@@ -151,10 +151,11 @@ struct CaptureGateProbe {
             if (++attempts < at) {
                 // Force a real mismatch, then retire the simulated peer.
                 constexpr unsigned peer = P ? 2 : 1;
-                state.fetch_or(peer);
+                // Odd attempts observe entry, even attempts observe departure.
+                // Keep the failed CAS snapshot intact across retries.
+                if (attempts % 2) state.fetch_or(peer);
                 bool acquired = state.compare_exchange_strong(expected, desired);
                 state.fetch_and(~std::uint64_t(peer));
-                expected = state.load();
                 return acquired;
             }
             gate.close();
